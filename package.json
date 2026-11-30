@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Local CLI for Klein-TTS X1.5 Pro",
+  "description": "Qwen audio generation CLI for LearnThenWatch",
   "packageManager": "pnpm@12.21.0",
   "engines": {
     "node": ">=22.12.0"
@@ -12,9 +12,5 @@
     "tts": "node src/cli.js",
     "course:audio": "node src/course-audio.js",
     "tts:test": "node src/tts-test.js"
-  },
-  "dependencies": {
-    "@kleinml/kleintts": "0.2.0",
-    "espeak-ng": "1.0.2"
   }
 }

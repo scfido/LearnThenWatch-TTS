@@ -1,50 +1,33 @@
 import { lstatSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { extname, resolve } from 'node:path';
 import { buffer } from 'node:stream/consumers';
-import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { accents, createQwenTts, loadQwenSettings } from './qwen-tts.js';
 
-const voiceGroups = {
-  'en-us': ['Sarah', 'Lyra', 'Maya', 'Ivy', 'Bella', 'Owen', 'Caleb'],
-  'en-gb': ['Isabella', 'Harriet', 'Edmund', 'Arthur'],
-  es: ['Lucia', 'Mateo', 'Diego'],
-  fr: ['Camille'],
-  it: ['Giulia', 'Marco'],
-};
-const voices = Object.values(voiceGroups).flat();
-const defaultVoices = [...voiceGroups['en-us'], ...voiceGroups['en-gb']];
-const cacheDir = fileURLToPath(new URL('../.cache/klein-tts/', import.meta.url));
-
-const help = `Klein-TTS X1.5 Pro · 本地语音合成
+const help = `千问 · 百炼在线语音合成
 
 用法
   pnpm tts [选项] "文本"
   pnpm tts [选项] --input <文件或 ->
-  pnpm tts --list-voices
 
 选项
   -i, --input <路径>      读取 UTF-8 文本，使用 - 从标准输入读取
-  -o, --output <路径>     输出 WAV 文件，默认 output.wav
-  -v, --voice <音色>      只生成指定音色，省略时生成全部 11 个英语音色
-  -s, --speed <倍率>      语速，默认 1，范围 0.9–1.1
-      --model-dir <路径>  从本地 ONNX 模型目录加载
-      --list-voices       列出 Pro 音色
+  -o, --output <路径>     输出文件，默认 output.mp3，使用 .wav 后缀可输出 WAV
+  -a, --accent <口音>     en-gb（英式）或 en-us（美式），省略时使用默认音色
+  -s, --speed <倍率>      覆盖 .env 中的语速，范围 0.5–2.0
   -h, --help              显示帮助
 
-输出为 24 kHz 单声道 WAV。批量生成时，output.wav 会展开为
-output-Sarah.wav、output-Lyra.wav 等。如目标文件已存在，请使用新的输出路径。`;
+默认 24 kHz 单声道。如目标文件已存在，请使用新的输出路径。`;
 
 async function main() {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
     options: {
       input: { type: 'string', short: 'i' },
-      output: { type: 'string', short: 'o', default: 'output.wav' },
-      voice: { type: 'string', short: 'v' },
-      speed: { type: 'string', short: 's', default: '1' },
-      'model-dir': { type: 'string' },
-      'list-voices': { type: 'boolean' },
+      output: { type: 'string', short: 'o', default: 'output.mp3' },
+      accent: { type: 'string', short: 'a' },
+      speed: { type: 'string', short: 's' },
       help: { type: 'boolean', short: 'h' },
     },
   });
@@ -53,36 +36,21 @@ async function main() {
     console.log(help);
     return;
   }
-  if (values['list-voices']) {
-    for (const [language, names] of Object.entries(voiceGroups)) {
-      console.log(`${language.padEnd(5)}  ${names.join(', ')}`);
-    }
-    return;
-  }
   if (values.input !== undefined && positionals.length) {
     throw new Error('请在命令行文本和 --input 中选择一种输入方式。');
   }
   if (!values.output.trim()) {
     throw new Error('请为 --output 指定文件路径。');
   }
-  if (values['model-dir'] !== undefined && !values['model-dir'].trim()) {
-    throw new Error('请为 --model-dir 指定目录路径。');
+  if (values.accent !== undefined && !Object.hasOwn(accents, values.accent)) {
+    throw new Error('--accent 必须是 en-gb 或 en-us。');
   }
-  const speed = Number(values.speed);
-  if (!Number.isFinite(speed) || speed < 0.9 || speed > 1.1) {
-    throw new Error('--speed 必须是 0.9 到 1.1 之间的数字。');
+  const speed = values.speed === undefined ? undefined : Number(values.speed);
+  if (speed !== undefined && (!Number.isFinite(speed) || speed < 0.5 || speed > 2)) {
+    throw new Error('--speed 必须是 0.5 到 2.0 之间的数字。');
   }
 
   const output = resolve(values.output);
-  const stem = output.replace(/\.wav$/i, '');
-  let jobs = defaultVoices.map((voice) => ({ voice, path: `${stem}-${voice}.wav` }));
-  if (values.voice !== undefined) {
-    const voice = voices.find((name) => name.toLowerCase() === values.voice.toLowerCase());
-    if (!voice) {
-      throw new Error(`未知音色 ${JSON.stringify(values.voice)}。使用 --list-voices 查看可选音色。`);
-    }
-    jobs = [{ voice, path: output }];
-  }
 
   let text = positionals.join(' ');
   if (values.input === '-') {
@@ -95,21 +63,15 @@ async function main() {
     throw new Error('请输入要合成的文本。使用 --help 查看用法。');
   }
 
-  for (const { path } of jobs) {
-    const existing = lstatSync(path, { throwIfNoEntry: false });
-    if (existing) {
-      throw new Error(`输出文件已存在 ${path}，请使用 --output 指定新路径。`);
-    }
+  if (lstatSync(output, { throwIfNoEntry: false })) {
+    throw new Error(`输出文件已存在 ${output}，请使用 --output 指定新路径。`);
   }
 
-  const { KleinTTS } = await import('@kleinml/kleintts');
-  const model = values['model-dir'] === undefined ? 'pro' : resolve(values['model-dir']);
-  const tts = await KleinTTS.load(model, { cacheDir });
-  for (const { voice, path } of jobs) {
-    const wav = await tts.wav(text, { voice, speed });
-    await writeFile(path, wav, { flag: 'wx' });
-    console.log(`已生成 ${path}`);
-  }
+  const tts = createQwenTts(await loadQwenSettings());
+  const format = extname(output).toLowerCase() === '.wav' ? 'wav' : 'mp3';
+  const audio = await tts(text, { accent: values.accent, speed, format });
+  await writeFile(output, audio, { flag: 'wx' });
+  console.log(`已生成 ${output}`);
 }
 
 main().catch((error) => {

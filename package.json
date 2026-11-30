@@ -1,0 +1,19 @@
+{
+  "name": "learn-then-watch-tts",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Local CLI for Klein-TTS X1.5 Pro",
+  "packageManager": "pnpm@12.21.0",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "tts": "node src/cli.js",
+    "course:audio": "node src/course-audio.js"
+  },
+  "dependencies": {
+    "@kleinml/kleintts": "0.2.0",
+    "espeak-ng": "1.0.2"
+  }
+}

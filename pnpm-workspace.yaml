@@ -1,0 +1,3 @@
+# ONNX Runtime bundles the CPU binaries. Its postinstall downloads optional GPU binaries.
+allowBuilds:
+  onnxruntime-node: false

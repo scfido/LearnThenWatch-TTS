@@ -10,7 +10,8 @@
   },
   "scripts": {
     "tts": "node src/cli.js",
-    "course:audio": "node src/course-audio.js"
+    "course:audio": "node src/course-audio.js",
+    "tts:test": "node src/tts-test.js"
   },
   "dependencies": {
     "@kleinml/kleintts": "0.2.0",

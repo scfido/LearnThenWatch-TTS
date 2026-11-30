@@ -1,3 +1,6 @@
 node_modules/
 .cache/
+.env
 *.wav
+*.mp3
+!/test-audio/**/*.mp3

@@ -37,6 +37,7 @@ h1 { font-size: clamp(2rem, 4vw, 3.2rem); line-height: 1.17; margin: .4rem 0; le
 .groups a:hover { background: #fff; }
 .group { padding-top: 1.65rem; scroll-margin-top: 1rem; }
 .group h2 { margin: 0 0 .65rem; font-size: 1.28rem; }
+.group-guide { margin: 0 0 .75rem; color: var(--muted); }
 .cases { list-style: none; padding: 0; margin: 0; border: 1px solid var(--line); border-radius: .7rem; background: #fff; }
 .case {
   display: grid;

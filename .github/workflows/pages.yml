@@ -5,9 +5,9 @@ on:
     branches: [main]
     paths:
       - .github/workflows/pages.yml
-      - README.md
       - pages/**
       - src/build-pages.js
+      - src/tts-test-cases.js
       - test-audio/**
   workflow_dispatch:
 

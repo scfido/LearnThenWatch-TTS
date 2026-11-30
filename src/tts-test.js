@@ -1,15 +1,15 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { accents, createQwenSpeechTts, createQwenTts, loadQwenSettings } from './qwen-tts.js';
+import { testGroups } from './tts-test-cases.js';
 
 const nextModel = 'qwen-audio-3.1-tts-next';
 const flashModel = 'qwen-audio-3.1-tts-flash';
 const voices = { 'en-gb': 'Emily_v3.1', 'en-us': 'Abby_v3.1' };
 const defaultOutput = fileURLToPath(new URL('../test-audio/', import.meta.url));
-const readme = new URL('../README.md', import.meta.url);
 const help = `用法  node src/tts-test.js [选项]
 
   --model <ID>       默认 ${nextModel}
@@ -22,19 +22,13 @@ const help = `用法  node src/tts-test.js [选项]
   --output <目录>   自定义试听文件的根目录
   --force          重新生成已存在的试听文件
   --dry-run        只列出请求计划
-  --help, -h       显示帮助`;
+  --help, -h       显示帮助
 
-async function readCases() {
-  const content = await readFile(readme, 'utf8');
-  const table = content.split('<!-- tts-test-cases -->')[1]?.split('<!-- /tts-test-cases -->')[0];
-  if (!table) throw new Error('README 中缺少统一测试文本表。');
-  const cases = Array.from(table.matchAll(/^\|\s*([1-5]-\d{2})\s*\|\s*([^|\r\n]+?)\s*\|/gm),
-    ([, id, text]) => ({ id, text, category: Number(id[0]) <= 3 ? 'words' : 'sentences' }));
-  if (!cases.length || new Set(cases.map(({ id }) => id)).size !== cases.length) {
-    throw new Error('README 的测试文本为空或编号重复。');
-  }
-  return cases;
-}
+测试文本位于 src/tts-test-cases.js。百炼凭据可参照 .env.example 配置。
+Next 使用 .env 中的音色描述和参考音频，Flash 默认使用 Emily_v3.1 和 Abby_v3.1。
+切换音色后使用 --force 重新生成，或用 --output 保存另一版。
+其他服务的适配器需导出 createTts({ model, voices })，返回 (text, { accent, category }) => Promise<Uint8Array>，
+其中 voices 以口音为键，category 为 words 或 sentences，Uint8Array 为 MP3 字节。`;
 
 async function createTestTts(model, selectedAccents, voiceOverrides, adapter) {
   if (adapter) {
@@ -126,8 +120,9 @@ async function main() {
     const value = values[`voice-${accent}`]?.trim();
     return value ? [[accent, value]] : [];
   }));
-  const cases = (await readCases()).filter(({ id }) => (!values.group || id[0] === values.group)
-    && (!values.case || id === values.case));
+  const cases = testGroups.filter(({ id }) => !values.group || id === values.group)
+    .flatMap(({ cases, category }) => Object.entries(cases).map(([id, text]) => ({ id, text, category })))
+    .filter(({ id }) => !values.case || id === values.case);
   if (!cases.length) throw new Error('没有匹配的测试文本。');
   const jobs = cases.flatMap((test) => selectedAccents.map((accent) => ({ ...test, accent })));
   const output = resolve(values.output, encodeURIComponent(model));

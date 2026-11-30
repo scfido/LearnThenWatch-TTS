@@ -14,6 +14,8 @@ pnpm install --frozen-lockfile
 
 ## 统一语音测试
 
+[打开网页版试听对照表](https://scfido.github.io/LearnThenWatch-TTS/)
+
 使用同一套文本比较不同模型的发音。每个模型默认生成 24 条英式和 24 条美式音频，试听文件写入 `test-audio/<模型 ID>`。仓库已包含下表的试听文件。复测需要 Node.js 22.12 或更高版本，并在项目根目录的 `.env` 中配置与百炼业务空间同地域的 `DASHSCOPE_API_KEY`、`SFM_WORKSPACE_ID` 和 `SFM_REGION`，可从 `.env.example` 复制。
 
 ```powershell

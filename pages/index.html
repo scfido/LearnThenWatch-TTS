@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>语音试听对照 · 学后看</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./player.js" defer></script>
+</head>
+<body>
+  <header class="intro">
+    <div class="wrap">
+      <p class="brand">学后看</p>
+      <h1>语音试听对照</h1>
+      <p class="intro-text">选择英式或美式，直接比较千问 Next 和 Flash 的朗读。</p>
+      <nav class="groups" aria-label="测试分组">
+        <a href="#group-1">单词和短语</a>
+        <a href="#group-2">英美差异</a>
+        <a href="#group-3">相似词</a>
+        <a href="#group-4">句子</a>
+        <a href="#group-5">自然度</a>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap">
+    <!-- LISTENING_GROUPS -->
+  </main>
+  <aside class="player" aria-label="试听播放器">
+    <div class="wrap player-inner">
+      <div class="now-playing" aria-live="polite">
+        <p id="player-status">点击任一音频开始试听</p>
+        <p id="player-text" lang="en"></p>
+      </div>
+      <audio id="player" controls preload="none" aria-label="试听音频"></audio>
+    </div>
+  </aside>
+</body>
+</html>

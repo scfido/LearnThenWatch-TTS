@@ -14,7 +14,7 @@ pnpm install --frozen-lockfile
 
 ## 统一语音测试
 
-使用同一套文本比较不同模型的发音。每个模型默认生成 23 条英式和 23 条美式音频，试听文件写入 `test-audio/<模型 ID>`。仓库已包含下表的试听文件。复测需要 Node.js 22.12 或更高版本，并在项目根目录的 `.env` 中配置与百炼业务空间同地域的 `DASHSCOPE_API_KEY`、`SFM_WORKSPACE_ID` 和 `SFM_REGION`，可从 `.env.example` 复制。
+使用同一套文本比较不同模型的发音。每个模型默认生成 24 条英式和 24 条美式音频，试听文件写入 `test-audio/<模型 ID>`。仓库已包含下表的试听文件。复测需要 Node.js 22.12 或更高版本，并在项目根目录的 `.env` 中配置与百炼业务空间同地域的 `DASHSCOPE_API_KEY`、`SFM_WORKSPACE_ID` 和 `SFM_REGION`，可从 `.env.example` 复制。
 
 ```powershell
 node src/tts-test.js --model qwen-audio-3.1-tts-next
@@ -27,13 +27,22 @@ Next 使用 `.env` 中的音色描述和参考音频。Flash 默认使用英式 
 
 | 组别 | 听什么 |
 | --- | --- |
-| 1 · 孤立单词 | 每词单独生成，听首音和尾音有没有丢失、多读或截断。 |
+| 1 · 孤立单词和短语 | 每条单独生成，听首尾音有没有丢失、多读或截断。`all kinds of` 重点听词间连读和 `of` 的收尾。 |
 | 2 · 英美发音差异 | 用同一段词表对比两种口音的元音、重音和读法。 |
 | 3 · 相似单词辨识度 | 每对单独生成，听相近的元音或辅音能否分辨。 |
 | 4 · 句子完整性 | 每句单独生成，听漏词、重复和吞音。 |
 | 5 · 真人自然度 | 整段生成，听语气、节奏、重音和停顿。 |
 
+### 试听对照表
+
+点击表中的「英」或「美」打开对应的 MP3。
+
+本地同页试听可以运行 `node src/build-pages.js`，然后用浏览器打开 `.cache/github-pages/index.html`。GitHub Pages 发布时会从同一张表生成页面和音频链接。
+
+首次部署时，在仓库的 **Settings → Pages → Source** 选择 **GitHub Actions**，再运行 **Deploy TTS listening page**。之后推送试听表或音频的更新时会自动发布。
+
 <!-- tts-test-cases -->
+
 | 编号 | 测试原文 | Next | Flash |
 | --- | --- | --- | --- |
 | 1-01 | Apple. | [英](test-audio/qwen-audio-3.1-tts-next/1-01-en-gb.mp3) · [美](test-audio/qwen-audio-3.1-tts-next/1-01-en-us.mp3) | [英](test-audio/qwen-audio-3.1-tts-flash/1-01-en-gb.mp3) · [美](test-audio/qwen-audio-3.1-tts-flash/1-01-en-us.mp3) |
@@ -46,6 +55,7 @@ Next 使用 `.env` 中的音色描述和参考音频。Flash 默认使用英式 
 | 1-08 | Sixth. | [英](test-audio/qwen-audio-3.1-tts-next/1-08-en-gb.mp3) · [美](test-audio/qwen-audio-3.1-tts-next/1-08-en-us.mp3) | [英](test-audio/qwen-audio-3.1-tts-flash/1-08-en-gb.mp3) · [美](test-audio/qwen-audio-3.1-tts-flash/1-08-en-us.mp3) |
 | 1-09 | Clothes. | [英](test-audio/qwen-audio-3.1-tts-next/1-09-en-gb.mp3) · [美](test-audio/qwen-audio-3.1-tts-next/1-09-en-us.mp3) | [英](test-audio/qwen-audio-3.1-tts-flash/1-09-en-gb.mp3) · [美](test-audio/qwen-audio-3.1-tts-flash/1-09-en-us.mp3) |
 | 1-10 | Strength. | [英](test-audio/qwen-audio-3.1-tts-next/1-10-en-gb.mp3) · [美](test-audio/qwen-audio-3.1-tts-next/1-10-en-us.mp3) | [英](test-audio/qwen-audio-3.1-tts-flash/1-10-en-gb.mp3) · [美](test-audio/qwen-audio-3.1-tts-flash/1-10-en-us.mp3) |
+| 1-11 | all kinds of | [英](test-audio/qwen-audio-3.1-tts-next/1-11-en-gb.mp3) · [美](test-audio/qwen-audio-3.1-tts-next/1-11-en-us.mp3) | [英](test-audio/qwen-audio-3.1-tts-flash/1-11-en-gb.mp3) · [美](test-audio/qwen-audio-3.1-tts-flash/1-11-en-us.mp3) |
 | 2-01 | Tomato. Water. Banana. Dance. Can't. Glass. Bath. Car. Schedule. Vitamin. Mobile. Advertisement. | [英](test-audio/qwen-audio-3.1-tts-next/2-01-en-gb.mp3) · [美](test-audio/qwen-audio-3.1-tts-next/2-01-en-us.mp3) | [英](test-audio/qwen-audio-3.1-tts-flash/2-01-en-gb.mp3) · [美](test-audio/qwen-audio-3.1-tts-flash/2-01-en-us.mp3) |
 | 3-01 | Ship. Sheep. | [英](test-audio/qwen-audio-3.1-tts-next/3-01-en-gb.mp3) · [美](test-audio/qwen-audio-3.1-tts-next/3-01-en-us.mp3) | [英](test-audio/qwen-audio-3.1-tts-flash/3-01-en-gb.mp3) · [美](test-audio/qwen-audio-3.1-tts-flash/3-01-en-us.mp3) |
 | 3-02 | Live. Leave. | [英](test-audio/qwen-audio-3.1-tts-next/3-02-en-gb.mp3) · [美](test-audio/qwen-audio-3.1-tts-next/3-02-en-us.mp3) | [英](test-audio/qwen-audio-3.1-tts-flash/3-02-en-gb.mp3) · [美](test-audio/qwen-audio-3.1-tts-flash/3-02-en-us.mp3) |
@@ -59,6 +69,7 @@ Next 使用 `.env` 中的音色描述和参考音频。Flash 默认使用英式 
 | 4-04 | I had a pen, but I had no paper. | [英](test-audio/qwen-audio-3.1-tts-next/4-04-en-gb.mp3) · [美](test-audio/qwen-audio-3.1-tts-next/4-04-en-us.mp3) | [英](test-audio/qwen-audio-3.1-tts-flash/4-04-en-gb.mp3) · [美](test-audio/qwen-audio-3.1-tts-flash/4-04-en-us.mp3) |
 | 4-05 | The little boy is reading a book under the tree. | [英](test-audio/qwen-audio-3.1-tts-next/4-05-en-gb.mp3) · [美](test-audio/qwen-audio-3.1-tts-next/4-05-en-us.mp3) | [英](test-audio/qwen-audio-3.1-tts-flash/4-05-en-gb.mp3) · [美](test-audio/qwen-audio-3.1-tts-flash/4-05-en-us.mp3) |
 | 5-01 | Good morning! Are you ready to learn some new English words today? Don't worry if you make a mistake. Take your time, listen carefully, and try again. You're doing a great job! | [英](test-audio/qwen-audio-3.1-tts-next/5-01-en-gb.mp3) · [美](test-audio/qwen-audio-3.1-tts-next/5-01-en-us.mp3) | [英](test-audio/qwen-audio-3.1-tts-flash/5-01-en-gb.mp3) · [美](test-audio/qwen-audio-3.1-tts-flash/5-01-en-us.mp3) |
+
 <!-- /tts-test-cases -->
 
 脚本直接读取上表的编号和原文。接入其他服务时，使用 `--model <模型 ID> --adapter <本地 .mjs 文件>`，并沿用上表。适配器导出 `createTts({ model, voices })` 并返回异步合成函数 `(text, { accent, category }) => Uint8Array`，返回值为 MP3 字节。`voices` 按 `en-gb` 和 `en-us` 传递命令行音色设置，`category` 为 `words` 或 `sentences`。适配器自行处理服务认证、限流和音色映射。

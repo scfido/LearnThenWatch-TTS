@@ -3,14 +3,22 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Qwen audio generation CLI for LearnThenWatch",
+  "description": "TTS listening comparisons and LearnThenWatch pronunciation audio generation",
   "packageManager": "pnpm@12.21.0",
   "engines": {
     "node": ">=22.12.0"
   },
   "scripts": {
     "tts": "node src/cli.js",
-    "course:audio": "node src/course-audio.js",
-    "tts:test": "node src/tts-test.js"
+    "course:audio": "node src/cli.js course",
+    "tts:test": "node src/cli.js test",
+    "tts:doubao": "node src/cli.js synth --model doubao-seed-tts-3-0",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "3.8.1",
+    "@kleinml/kleintts": "0.2.0",
+    "espeak-ng": "1.0.2",
+    "kokoro-js": "1.2.1"
   }
 }

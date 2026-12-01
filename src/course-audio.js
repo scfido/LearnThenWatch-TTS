@@ -4,7 +4,8 @@ import { access, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { accents, createQwenTts, loadQwenSettings } from './qwen-tts.js';
+import { isMain, runCommand } from './command.js';
+import { accents, doubaoModel, prepareCourseSynthesis, qwenNext } from './models/index.js';
 
 const cache = fileURLToPath(new URL('../.cache/', import.meta.url));
 const defaultProject = fileURLToPath(new URL('../../LearnThenWatch', import.meta.url));
@@ -127,44 +128,55 @@ async function stageAudio({ jobs, stage, tts }) {
   if (failure) throw failure;
 }
 
-async function publish(assets, course, stage, settings) {
-  const paths = join(assets, 'audio');
-  const coveragePath = join(assets, 'licenses/coverage.json');
-  const coverage = JSON.parse(await readFile(coveragePath, 'utf8'));
-  const counts = { words: 0, sentences: 0 };
-  // Verify the complete set exists before changing any course assets.
+async function verifyCourseAudio(course, stage) {
   for (const job of course.jobs) {
     if (!(await exists(join(stage, job.path)))) throw new Error(`缺少 ${job.path}，请先完成 ${job.batches.join(' 或 ')} 批次。`);
+  }
+}
+
+async function writeCourseMetadata(destination, course, synthesis, coverage) {
+  const { model, voices } = synthesis;
+  const counts = { words: 0, sentences: 0 };
+  for (const job of course.jobs) {
     if (job.accent === 'en-gb') counts[job.category]++;
   }
-  const curriculumPath = join(assets, 'curriculum.tsv');
-  if (await readFile(curriculumPath, 'utf8') !== course.source) throw new Error('生成期间课程表已修改，请重新读取课程。');
-  for (const accent of Object.keys(accents)) {
-    for (const category of Object.keys(counts)) await mkdir(join(paths, accent, category), { recursive: true });
-  }
-  for (const job of course.jobs) {
-    const source = await readFile(join(stage, job.path));
-    await atomicWrite(join(assets, job.path), source);
-  }
-  const voices = Object.fromEntries(Object.keys(accents).map((accent) => [accent, settings.voices[accent].description]));
   const index = { voices, items: course.items };
   const pronunciation = { ...coverage.pronunciation };
   delete pronunciation.piper;
   delete pronunciation.model_revision;
   delete pronunciation.model_sha256;
-  coverage.pronunciation = { ...pronunciation, model: settings.model, voices };
+  coverage.pronunciation = { ...pronunciation, model, voices };
   coverage.audio_files_expected = counts.words;
   coverage.sentence_audio_files_expected = counts.sentences;
-  await atomicWrite(join(paths, 'pronunciations.json'), JSON.stringify(index, null, 2) + '\n');
-  await atomicWrite(coveragePath, JSON.stringify(coverage, null, 2) + '\n');
-  await atomicWrite(curriculumPath, course.tsv);
+  await mkdir(join(destination, 'licenses'), { recursive: true });
+  await atomicWrite(join(destination, 'audio/pronunciations.json'), JSON.stringify(index, null, 2) + '\n');
+  await atomicWrite(join(destination, 'licenses/coverage.json'), JSON.stringify(coverage, null, 2) + '\n');
+  await atomicWrite(join(destination, 'curriculum.tsv'), course.tsv);
+}
+
+async function publish(assets, course, stage, synthesis, coverage) {
+  await verifyCourseAudio(course, stage);
+  if (await readFile(join(assets, 'curriculum.tsv'), 'utf8') !== course.source) {
+    throw new Error('生成期间课程表已修改，请重新读取课程。');
+  }
+  for (const accent of Object.keys(accents)) {
+    for (const category of ['words', 'sentences']) {
+      await mkdir(join(assets, 'audio', accent, category), { recursive: true });
+    }
+  }
+  for (const job of course.jobs) {
+    await atomicWrite(join(assets, job.path), await readFile(join(stage, job.path)));
+  }
+  await writeCourseMetadata(assets, course, synthesis, coverage);
   for (const path of course.oldPaths) await rm(join(assets, path), { force: true });
   console.log(`已更新 ${assets}`);
 }
 
-async function main() {
-  const { values } = parseArgs({ options: {
+export async function run(args) {
+  const { values } = parseArgs({ args, options: {
     project: { type: 'string', default: defaultProject },
+    model: { type: 'string' },
+    all: { type: 'boolean' },
     batch: { type: 'string' },
     limit: { type: 'string' },
     'dry-run': { type: 'boolean' },
@@ -173,9 +185,10 @@ async function main() {
     help: { type: 'boolean', short: 'h' },
   } });
   if (values.help) {
-    console.log('pnpm course:audio [--project <LearnThenWatch>]\n'
+    console.log('pnpm tts course [--project <LearnThenWatch>]\n'
+      + `                  [--model ${qwenNext}|${doubaoModel}]\n`
       + '                  [--dry-run | --stage-only | --publish-only]\n'
-      + '                  [--batch ket-words|ket-sentences|pet-words|pet-sentences] [--limit <音频数>]');
+      + '                  [--all | --batch ket-words|ket-sentences|pet-words|pet-sentences] [--limit <音频数>]');
     return;
   }
   if (['dry-run', 'stage-only', 'publish-only'].filter((mode) => values[mode]).length > 1) {
@@ -184,11 +197,15 @@ async function main() {
   if (values.batch !== undefined && !batches.includes(values.batch)) {
     throw new Error(`--batch 必须是 ${batches.join('、')} 之一。`);
   }
-  if (values['publish-only'] && (values.batch !== undefined || values.limit !== undefined)) {
-    throw new Error('--publish-only 发布完整课程，不接受 --batch 或 --limit。');
+  if (values.model !== undefined && ![qwenNext, doubaoModel].includes(values.model)) {
+    throw new Error(`课程 --model 必须是 ${qwenNext} 或 ${doubaoModel}。`);
   }
-  if (!values['dry-run'] && !values['publish-only'] && !values.batch) {
-    throw new Error('生成时请用 --batch 选择一个批次。');
+  if (values.all && values.batch) throw new Error('--all 和 --batch 只能选一个。');
+  if (values['publish-only'] && (values.all || values.batch !== undefined || values.limit !== undefined)) {
+    throw new Error('--publish-only 发布完整课程，不接受 --all、--batch 或 --limit。');
+  }
+  if (!values['dry-run'] && !values['publish-only'] && !values.batch && !values.all) {
+    throw new Error('生成时请用 --all 处理整套课程，或用 --batch 选择一个批次。');
   }
   const limit = values.limit === undefined ? undefined : Number(values.limit);
   if (limit !== undefined && (!values.batch || !Number.isSafeInteger(limit) || limit < 1)) {
@@ -210,19 +227,24 @@ async function main() {
   if (values['publish-only']) {
     for (const dir of [assets, join(assets, 'audio'), join(assets, 'licenses')]) await access(dir, constants.W_OK);
   }
-  const settings = await loadQwenSettings();
-  const stage = join(cache, 'course-audio', sha256(JSON.stringify({
-    codeHash: courseCacheVersion, settings, jobs: course.jobs,
-  })));
+  const synthesis = await prepareCourseSynthesis(values.model);
+  const cacheKey = sha256(JSON.stringify({
+    codeHash: courseCacheVersion, settings: synthesis.settings, jobs: course.jobs,
+  }));
+  const cacheRoot = join(cache, 'course-audio');
+  const stage = values.model === doubaoModel ? join(cacheRoot, doubaoModel, cacheKey) : join(cacheRoot, cacheKey);
   console.log(`临时目录 ${stage}`);
+  const coverage = values.all || values['publish-only']
+    ? JSON.parse(await readFile(join(assets, 'licenses/coverage.json'), 'utf8')) : null;
   if (values['publish-only']) {
-    await publish(assets, course, stage, settings);
+    await publish(assets, course, stage, synthesis, coverage);
   } else {
-    await stageAudio({ jobs, stage, tts: createQwenTts(settings) });
+    await stageAudio({ jobs, stage, tts: await synthesis.createSynthesis() });
+    if (values.all) {
+      await writeCourseMetadata(stage, course, synthesis, coverage);
+      console.log(`课程发音库已导出至 ${stage}`);
+    }
   }
 }
 
-main().catch((error) => {
-  console.error(`课程音频失败：${error.message}`);
-  process.exitCode = 1;
-});
+if (isMain(import.meta.url)) await runCommand('course', () => run(process.argv.slice(2)));

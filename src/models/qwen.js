@@ -1,13 +1,9 @@
-import { readFile, writeFile } from 'node:fs/promises';
-import { loadEnvFile } from 'node:process';
 import { setTimeout as delay } from 'node:timers/promises';
-import { fileURLToPath } from 'node:url';
-import { parseEnv } from 'node:util';
+import { hasMp3FrameHeader } from './audio.js';
+import { envFile, loadEnv } from './env.js';
+import { accents, qwenFlash } from './index.js';
 
-export const accents = { 'en-gb': 'British English', 'en-us': 'American English' };
-
-const envFile = fileURLToPath(new URL('../.env', import.meta.url));
-const exampleFile = new URL('../.env.example', import.meta.url);
+const flashVoices = { 'en-gb': 'Emily_v3.1', 'en-us': 'Abby_v3.1' };
 
 function readingPrompt(text, { accent, ipa = '', category, voice, languageHint }) {
   const language = accent ? accents[accent] : (languageHint === 'en' ? '英语' : '与原文一致的语言');
@@ -16,21 +12,6 @@ function readingPrompt(text, { accent, ipa = '', category, voice, languageHint }
   const wordEnding = category === 'words' ? '完整读清词尾音素，自然收尾。读完后保留约半秒安静，再结束录音。' : '';
   const speaker = voice.reference ? `@voice1（${voice.description}）` : voice.description;
   return `${speaker}以${language}自然朗读。只读以下${unit}一遍，不添加解释、翻译、拼写、背景音乐或音效。${pronunciation}${wordEnding}朗读内容：${JSON.stringify(text)}`;
-}
-
-function hasMp3FrameHeader(audio) {
-  let offset = 0;
-  if (audio.toString('ascii', 0, 3) === 'ID3') {
-    if (audio.length < 10 || audio.subarray(6, 10).some((byte) => byte & 0x80)) return false;
-    const tagSize = audio.subarray(6, 10).reduce((size, byte) => (size << 7) | byte, 0);
-    const footerSize = audio[3] === 4 && (audio[5] & 0x10) ? 10 : 0;
-    offset = 10 + tagSize + footerSize;
-  }
-  if (audio.length - offset < 24) return false;
-  const [sync, versionAndLayer, rateAndSample] = audio.subarray(offset, offset + 3);
-  const bitRateIndex = rateAndSample >> 4;
-  return sync === 0xff && (versionAndLayer & 0xe0) === 0xe0 && (versionAndLayer & 0x18) !== 0x08
-    && (versionAndLayer & 0x06) === 0x02 && bitRateIndex > 0 && bitRateIndex < 15 && (rateAndSample & 0x0c) !== 0x0c;
 }
 
 async function postSynthesis(endpoint, apiKey, payload) {
@@ -115,15 +96,8 @@ async function requestAudio(synthesize, payload) {
   return audio;
 }
 
-export async function loadQwenSettings() {
-  const template = await readFile(exampleFile, 'utf8');
-  try {
-    await writeFile(envFile, template, { flag: 'wx', mode: 0o600 });
-  } catch (error) {
-    if (error.code !== 'EEXIST') throw error;
-  }
-  loadEnvFile(envFile);
-  const env = { ...parseEnv(template), ...process.env };
+async function loadQwenSettings() {
+  const env = await loadEnv();
   const region = env.SFM_REGION.trim();
   if (region !== 'cn-beijing' && region !== 'ap-southeast-1') {
     throw new Error('SFM_REGION 必须是 cn-beijing 或 ap-southeast-1。');
@@ -174,21 +148,25 @@ function createQwenAudioRequester(region) {
   return (model, input) => requestAudio(synthesize, { model, input });
 }
 
-export function createQwenSpeechTts({ region, model, rate, seed, sampleRate }, voiceIds) {
+function createQwenSpeechTts({ region, model, rate, seed, sampleRate }, voiceIds) {
   const request = createQwenAudioRequester(region);
-  return (text, { accent }) => request(model, {
-    text,
-    voice: voiceIds[accent],
-    format: 'mp3',
-    sample_rate: sampleRate,
-    rate,
-    seed,
-  });
+  return (text, { accent = 'default', format = 'mp3', speed = rate } = {}) => {
+    if (format !== 'mp3') throw new Error(`${model} 仅支持 MP3 输出。`);
+    return request(model, {
+      text,
+      voice: voiceIds[accent],
+      format,
+      sample_rate: sampleRate,
+      rate: speed,
+      seed,
+    });
+  };
 }
 
-export function createQwenTts({ region, model, languageHint, rate, seed, sampleRate, channels, voices, wordBitRate, sentenceBitRate }) {
+function createQwenTts({ region, model, languageHint, rate, seed, sampleRate, channels, voices, wordBitRate, sentenceBitRate }) {
   const request = createQwenAudioRequester(region);
   return (text, { accent, ipa, category, format = 'mp3', speed = rate } = {}) => {
+    if (format !== 'mp3' && format !== 'wav') throw new Error(`${model} 支持 MP3 和 WAV 输出。`);
     const voice = voices[accent ?? 'default'];
     const prompt = readingPrompt(text, { accent, ipa, category, voice, languageHint });
     if (Array.from(prompt).length > 3000) throw new Error('合成提示词超过 3000 字符，请缩短文本。');
@@ -200,5 +178,37 @@ export function createQwenTts({ region, model, languageHint, rate, seed, sampleR
     if (languageHint) input.language_hints = [languageHint];
     if (voice.reference) input.references = [{ audio_url: voice.reference }];
     return request(model, input);
+  };
+}
+
+export async function createSynthesis({ model, accents: selectedAccents, voices }) {
+  const settings = await loadQwenSettings();
+  if (model) settings.model = model;
+  if (!/-tts-(?:flash|plus)$/.test(settings.model)) {
+    for (const [accent, description] of Object.entries(voices)) {
+      settings.voices[accent].description = description;
+    }
+    return createQwenTts(settings);
+  }
+
+  const voiceIds = settings.model === qwenFlash ? { default: flashVoices['en-us'], ...flashVoices, ...voices } : voices;
+  for (const accent of selectedAccents) {
+    if (!voiceIds[accent]) {
+      const option = accent === 'default' ? '--voice' : `--voice-${accent} 或 --voice`;
+      throw new Error(`请通过 ${option} 指定 ${settings.model} 的音色 ID。`);
+    }
+  }
+  return createQwenSpeechTts(settings, voiceIds);
+}
+
+export async function prepareQwenCourse(model) {
+  const settings = await loadQwenSettings();
+  if (model) settings.model = model;
+  const voices = Object.fromEntries(Object.keys(accents).map((accent) => [accent, settings.voices[accent].description]));
+  return {
+    settings,
+    model: settings.model,
+    voices,
+    createSynthesis: () => createQwenTts(settings),
   };
 }

@@ -1,18 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { accents, createQwenSpeechTts, createQwenTts, loadQwenSettings } from './qwen-tts.js';
+import { isMain, runCommand } from './command.js';
+import { accents, comparisonModels, createSynthesis, qwenNext } from './models/index.js';
 import { testGroups } from './tts-test-cases.js';
 
-const nextModel = 'qwen-audio-3.1-tts-next';
-const flashModel = 'qwen-audio-3.1-tts-flash';
-const voices = { 'en-gb': 'Emily_v3.1', 'en-us': 'Abby_v3.1' };
 const defaultOutput = fileURLToPath(new URL('../test-audio/', import.meta.url));
-const help = `用法  node src/tts-test.js [选项]
+const help = `用法  pnpm tts test [选项]
 
-  --model <ID>       默认 ${nextModel}
+  --model <ID>       默认 ${qwenNext}
   --group <1–5>     只生成指定测试组
   --case <编号>     只生成指定条目，例如 1-01
   --accent <口音>   en-gb 或 en-us，默认两种都生成
@@ -24,38 +22,11 @@ const help = `用法  node src/tts-test.js [选项]
   --dry-run        只列出请求计划
   --help, -h       显示帮助
 
-测试文本位于 src/tts-test-cases.js。百炼凭据可参照 .env.example 配置。
-Next 使用 .env 中的音色描述和参考音频，Flash 默认使用 Emily_v3.1 和 Abby_v3.1。
+测试文本位于 src/tts-test-cases.js。凭据可参照 .env.example 配置。
+内置模型：${comparisonModels.map(({ id }) => id).join('、')}。
 切换音色后使用 --force 重新生成，或用 --output 保存另一版。
 其他服务的适配器需导出 createTts({ model, voices })，返回 (text, { accent, category }) => Promise<Uint8Array>，
 其中 voices 以口音为键，category 为 words 或 sentences，Uint8Array 为 MP3 字节。`;
-
-async function createTestTts(model, selectedAccents, voiceOverrides, adapter) {
-  if (adapter) {
-    const { createTts } = await import(pathToFileURL(resolve(adapter)).href);
-    if (typeof createTts !== 'function') throw new Error('适配器需导出 createTts({ model, voices })。');
-    const tts = await createTts({ model, voices: voiceOverrides });
-    if (typeof tts !== 'function') throw new Error('适配器的 createTts 需返回合成函数。');
-    return tts;
-  }
-
-  const settings = { ...await loadQwenSettings(), model };
-  if (/^qwen-audio-.+-tts-next$/.test(model)) {
-    for (const accent of selectedAccents) {
-      if (voiceOverrides[accent]) settings.voices[accent].description = voiceOverrides[accent];
-    }
-    return createQwenTts(settings);
-  }
-
-  if (!/^qwen-audio-.+-tts-(?:flash|plus)$/.test(model)) {
-    throw new Error(`模型 ${model} 需要通过 --adapter 指定服务适配器。`);
-  }
-  const voiceIds = { ...(model === flashModel ? voices : {}), ...voiceOverrides };
-  for (const accent of selectedAccents) {
-    if (!voiceIds[accent]) throw new Error(`请通过 --voice-${accent} 指定 ${model} 的音色 ID。`);
-  }
-  return createQwenSpeechTts(settings, voiceIds);
-}
 
 async function generate(jobs, tts, output, force) {
   await mkdir(output, { recursive: true });
@@ -93,9 +64,9 @@ async function generate(jobs, tts, output, force) {
   if (failure) throw failure;
 }
 
-async function main() {
-  const { values } = parseArgs({ options: {
-    model: { type: 'string', default: nextModel },
+export async function run(args) {
+  const { values } = parseArgs({ args, options: {
+    model: { type: 'string', default: qwenNext },
     group: { type: 'string' },
     case: { type: 'string' },
     accent: { type: 'string' },
@@ -131,11 +102,10 @@ async function main() {
     for (const { id, accent, text } of jobs) console.log(`${id} ${accent} ${text}`);
     return;
   }
-  const tts = await createTestTts(model, selectedAccents, voiceOverrides, values.adapter);
-  await generate(jobs, tts, output, values.force);
+  const synthesize = await createSynthesis({
+    model, accents: selectedAccents, voices: voiceOverrides, adapter: values.adapter,
+  });
+  await generate(jobs, synthesize, output, values.force);
 }
 
-main().catch((error) => {
-  console.error(`语音试听失败：${error.message}`);
-  process.exitCode = 1;
-});
+if (isMain(import.meta.url)) await runCommand('test', () => run(process.argv.slice(2)));

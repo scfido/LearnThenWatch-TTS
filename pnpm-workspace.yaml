@@ -1,0 +1,6 @@
+allowBuilds:
+  # ONNX Runtime and sharp include CPU binaries for the supported platforms.
+  onnxruntime-node: false
+  sharp: false
+  # This hook checks dependents' version declarations.
+  protobufjs: false

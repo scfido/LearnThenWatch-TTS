@@ -7,6 +7,7 @@ on:
       - .github/workflows/pages.yml
       - pages/**
       - src/build-pages.js
+      - src/models/index.js
       - src/tts-test-cases.js
       - test-audio/**
   workflow_dispatch:

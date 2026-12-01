@@ -71,7 +71,7 @@ await rm(new URL('test-audio/', output), { recursive: true, force: true });
 for (const { id } of visibleModels) await mkdir(new URL(`test-audio/${id}/`, output), { recursive: true });
 const audioPaths = visibleModels.flatMap(({ paths }) => [...paths]);
 await Promise.all(audioPaths.map((path) => copyFile(new URL(path, root), new URL(path, output))));
-for (const asset of ['styles.css', 'player.js', ...accents.map(([, flag]) => flag)]) {
+for (const asset of ['styles.css', 'player.js', 'mark-github.svg', ...accents.map(([, flag]) => flag)]) {
   await copyFile(new URL(`pages/${asset}`, root), new URL(asset, output));
 }
 const template = await readFile(new URL('pages/index.html', root), 'utf8');

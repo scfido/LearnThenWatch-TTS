@@ -92,12 +92,12 @@ h1 { font-size: clamp(2rem, 4vw, 3.2rem); line-height: 1.17; margin: .4rem 0; le
 .clip[aria-pressed="true"] .model-icon { background: var(--accent); color: #fff; }
 .site-footer {
   margin-top: 1.5rem;
-  padding-block: 1rem;
+  padding-block: .5rem;
   border-top: 1px solid var(--line);
-  font-size: .875rem;
   text-align: center;
-  overflow-wrap: anywhere;
 }
+.site-footer a { display: inline-grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: .45rem; }
+.site-footer a:hover { background: #eaf0ff; }
 .player {
   position: fixed;
   z-index: 1;

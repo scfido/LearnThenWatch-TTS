@@ -13,8 +13,8 @@ export const comparisonModels = [
   { id: qwenNext, label: 'Qwen Next', load: loadQwen },
   { id: qwenFlash, label: 'Qwen Flash', load: loadQwen },
   { id: 'klein-tts-x1.5-pro', label: 'Klein Pro', playbackLabel: 'Klein-TTS-X1.5-Pro', load: () => import('./klein.js') },
-  { id: 'kokoro-82m-fp32', label: 'Kokoro FP32', load: () => import('./kokoro.js') },
-  { id: doubaoModel, label: '豆包 TTS 3.0', optional: true, load: () => import('./doubao.js') },
+  { id: 'kokoro-82m-fp32', label: 'Kokoro FP32', shortLabel: 'Kokoro', load: () => import('./kokoro.js') },
+  { id: doubaoModel, label: '豆包 TTS 3.0', shortLabel: '豆包 3.0', optional: true, load: () => import('./doubao.js') },
 ];
 
 export async function createSynthesis({ model, accents = ['default'], voices = {}, adapter, usage } = {}) {

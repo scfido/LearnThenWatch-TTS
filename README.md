@@ -26,6 +26,8 @@ pnpm tts test --model doubao-seed-tts-3-0 --case 1-01
 - **Kokoro-82M v1.0**。运行 `pnpm install --frozen-lockfile` 后，在 Node.js 用 CPU 运行 FP32 ONNX 权重。首次使用时下载约 326 MB 的模型，加上 tokenizer 缓存在 `.cache/kokoro/`，之后可离线合成。英式默认使用 Emma（`bf_emma`），美式默认使用 Heart（`af_heart`）。MP3 和 Klein 共用 FFmpeg。 [Kokoro ONNX 模型](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX)
 - **豆包 TTS 3.0**。在 `.env` 填写 `DOUBAO_API_KEY`。默认使用官方示例的 3.0 音色，可用 `DOUBAO_VOICE_EN_GB` 和 `DOUBAO_VOICE_EN_US` 改为账号有权限的音色。英式使用 `en-GB`，美式使用 `en`。可用 `pnpm test` 运行流式响应的模拟测试。 [豆包 HTTP 流式接口](https://docs.volcengine.com/docs/doubao-voice/seed-tts-3-0-http-streaming?lang=zh)
 
+在线生成时，单条命令和批量进度会显示本次累计请求数和合成成功数。请求数包含重试，缓存命中不计入在线用量。豆包按官方规则估算成功合成的计费字符数。百炼显示接口返回的 Token、字符数和音频时长，缺少 Token 时会标明并显示对应的提交文本字符数。实际扣费以各平台账单为准。 [豆包字符规则](https://docs.volcengine.com/docs/doubao-voice/seed-tts-3-0-intro?lang=zh) · [百炼音频生成 API](https://docs.modelstudio.console.alibabacloud.com/zh/model-studio/audio-generation-api) · [百炼语音合成 API](https://docs.modelstudio.console.alibabacloud.com/zh/model-studio/qwen-audio-tts-http-api)
+
 ### 单条试听
 
 ```sh

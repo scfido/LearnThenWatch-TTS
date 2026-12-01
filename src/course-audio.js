@@ -5,6 +5,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { isMain, runCommand } from './command.js';
+import { createUsageTracker } from './usage.js';
 import { accents, doubaoModel, prepareCourseSynthesis, qwenNext } from './models/index.js';
 
 const cache = fileURLToPath(new URL('../.cache/', import.meta.url));
@@ -93,7 +94,7 @@ async function exists(path) {
   }
 }
 
-async function stageAudio({ jobs, stage, tts }) {
+async function stageAudio({ jobs, stage, tts, usage }) {
   for (const accent of Object.keys(accents)) {
     for (const category of ['words', 'sentences']) await mkdir(join(stage, 'audio', accent, category), { recursive: true });
   }
@@ -105,7 +106,7 @@ async function stageAudio({ jobs, stage, tts }) {
     const percent = jobs.length ? Math.floor(completed * 100 / jobs.length) : 100;
     if (percent === lastPercent) return;
     lastPercent = percent;
-    console.log(`生成进度 ${percent}%（${completed} / ${jobs.length} 个 MP3 已缓存）`);
+    console.log(`生成进度 ${percent}%（${completed} / ${jobs.length} 个 MP3 已缓存）${usage.suffix()}`);
   }
   async function worker() {
     while (!failure && next < jobs.length) {
@@ -125,7 +126,11 @@ async function stageAudio({ jobs, stage, tts }) {
   }
   reportProgress();
   await Promise.all(Array.from({ length: 4 }, worker));
-  if (failure) throw failure;
+  if (failure) {
+    const summary = usage.summary();
+    if (summary) console.log(summary);
+    throw failure;
+  }
 }
 
 async function verifyCourseAudio(course, stage) {
@@ -239,7 +244,8 @@ export async function run(args) {
   if (values['publish-only']) {
     await publish(assets, course, stage, synthesis, coverage);
   } else {
-    await stageAudio({ jobs, stage, tts: await synthesis.createSynthesis() });
+    const usage = createUsageTracker();
+    await stageAudio({ jobs, stage, tts: await synthesis.createSynthesis(usage), usage });
     if (values.all) {
       await writeCourseMetadata(stage, course, synthesis, coverage);
       console.log(`课程发音库已导出至 ${stage}`);

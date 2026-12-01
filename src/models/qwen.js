@@ -1,4 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises';
+import { countBillableCharacters } from '../usage.js';
 import { hasMp3FrameHeader } from './audio.js';
 import { envFile, loadEnv } from './env.js';
 import { accents, qwenFlash } from './index.js';
@@ -37,7 +38,7 @@ function retryAfterMs(value) {
   return Math.max(0, Date.parse(value) - Date.now()) || 0;
 }
 
-function createSynthesisRequester(endpoint, apiKey, intervalMs) {
+function createSynthesisRequester(endpoint, apiKey, intervalMs, usage) {
   const maxRetries = 5;
   let nextRequestAt = 0;
 
@@ -49,6 +50,7 @@ function createSynthesisRequester(endpoint, apiKey, intervalMs) {
         await delay(Math.ceil(remaining));
       }
       nextRequestAt = performance.now() + intervalMs;
+      usage?.start('百炼');
       const { response, result } = await postSynthesis(endpoint, apiKey, payload);
       const requestId = result?.request_id ? `，request_id=${result.request_id}` : '';
       if (response.ok && !result?.code) return { result, requestId };
@@ -67,8 +69,26 @@ function createSynthesisRequester(endpoint, apiKey, intervalMs) {
   };
 }
 
-async function requestAudio(synthesize, payload) {
+function recordUsage(tracker, payload, result) {
+  const usage = result.usage ?? {};
+  const tokenBilled = payload.input.text_prompt !== undefined || payload.model === qwenFlash;
+  const countIsValid = (value) => Number.isSafeInteger(value) && value >= 0;
+  const completeTokens = countIsValid(usage.input_tokens) && countIsValid(usage.output_tokens);
+  const reportedCharacters = countIsValid(usage.characters) ? usage.characters : undefined;
+  tracker.complete({
+    '输入 Token': usage.input_tokens,
+    '输出 Token': usage.output_tokens,
+    '合计 Token': usage.total_tokens ?? (completeTokens ? usage.input_tokens + usage.output_tokens : undefined),
+    '接口返回字符': reportedCharacters,
+    '预计计费字符': !tokenBilled && reportedCharacters === undefined ? countBillableCharacters(payload.input.text) : undefined,
+    '提交文本字符': tokenBilled && !completeTokens ? Array.from(payload.input.text_prompt ?? payload.input.text).length : undefined,
+    '生成音频秒数': result.output.audio?.duration ?? usage.duration,
+  }, { tokenUsageMissing: tokenBilled && !completeTokens });
+}
+
+async function requestAudio(synthesize, payload, usage) {
   const { result, requestId } = await synthesize(payload);
+  if (usage && result?.output?.finish_reason === 'stop') recordUsage(usage, payload, result);
   const downloadUrl = result?.output?.audio?.url;
   const url = typeof downloadUrl === 'string' ? URL.parse(downloadUrl) : null;
   if (result?.output?.finish_reason !== 'stop' || !url || !['http:', 'https:'].includes(url.protocol)) {
@@ -132,7 +152,7 @@ async function loadQwenSettings() {
   return { region, model, languageHint, rate, seed, sampleRate, channels, voices, wordBitRate, sentenceBitRate };
 }
 
-function createQwenAudioRequester(region) {
+function createQwenAudioRequester(region, usage) {
   const apiKey = process.env.DASHSCOPE_API_KEY?.trim();
   const workspace = process.env.SFM_WORKSPACE_ID?.trim();
   if (!apiKey || !workspace) {
@@ -144,12 +164,12 @@ function createQwenAudioRequester(region) {
     throw new Error('QWEN_REQUEST_INTERVAL_MS 必须是 1 到 60000 之间的整数。');
   }
   const endpoint = `https://${workspace}.${region}.maas.aliyuncs.com/api/v1/services/audio/tts/SpeechSynthesizer`;
-  const synthesize = createSynthesisRequester(endpoint, apiKey, intervalMs);
-  return (model, input) => requestAudio(synthesize, { model, input });
+  const synthesize = createSynthesisRequester(endpoint, apiKey, intervalMs, usage);
+  return (model, input) => requestAudio(synthesize, { model, input }, usage);
 }
 
-function createQwenSpeechTts({ region, model, rate, seed, sampleRate }, voiceIds) {
-  const request = createQwenAudioRequester(region);
+function createQwenSpeechTts({ region, model, rate, seed, sampleRate }, voiceIds, usage) {
+  const request = createQwenAudioRequester(region, usage);
   return (text, { accent = 'default', format = 'mp3', speed = rate } = {}) => {
     if (format !== 'mp3') throw new Error(`${model} 仅支持 MP3 输出。`);
     return request(model, {
@@ -163,8 +183,8 @@ function createQwenSpeechTts({ region, model, rate, seed, sampleRate }, voiceIds
   };
 }
 
-function createQwenTts({ region, model, languageHint, rate, seed, sampleRate, channels, voices, wordBitRate, sentenceBitRate }) {
-  const request = createQwenAudioRequester(region);
+function createQwenTts({ region, model, languageHint, rate, seed, sampleRate, channels, voices, wordBitRate, sentenceBitRate }, usage) {
+  const request = createQwenAudioRequester(region, usage);
   return (text, { accent, ipa, category, format = 'mp3', speed = rate } = {}) => {
     if (format !== 'mp3' && format !== 'wav') throw new Error(`${model} 支持 MP3 和 WAV 输出。`);
     const voice = voices[accent ?? 'default'];
@@ -181,14 +201,14 @@ function createQwenTts({ region, model, languageHint, rate, seed, sampleRate, ch
   };
 }
 
-export async function createSynthesis({ model, accents: selectedAccents, voices }) {
+export async function createSynthesis({ model, accents: selectedAccents, voices, usage }) {
   const settings = await loadQwenSettings();
   if (model) settings.model = model;
   if (!/-tts-(?:flash|plus)$/.test(settings.model)) {
     for (const [accent, description] of Object.entries(voices)) {
       settings.voices[accent].description = description;
     }
-    return createQwenTts(settings);
+    return createQwenTts(settings, usage);
   }
 
   const voiceIds = settings.model === qwenFlash ? { default: flashVoices['en-us'], ...flashVoices, ...voices } : voices;
@@ -198,7 +218,7 @@ export async function createSynthesis({ model, accents: selectedAccents, voices 
       throw new Error(`请通过 ${option} 指定 ${settings.model} 的音色 ID。`);
     }
   }
-  return createQwenSpeechTts(settings, voiceIds);
+  return createQwenSpeechTts(settings, voiceIds, usage);
 }
 
 export async function prepareQwenCourse(model) {
@@ -209,6 +229,6 @@ export async function prepareQwenCourse(model) {
     settings,
     model: settings.model,
     voices,
-    createSynthesis: () => createQwenTts(settings),
+    createSynthesis: (usage) => createQwenTts(settings, usage),
   };
 }

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { createSynthesis } from '../src/models/doubao.js';
+import { createUsageTracker } from '../src/usage.js';
 
 const apiKey = 'local-test-api-key';
 const mp3 = await readFile(new URL('../test-audio/qwen-audio-3.1-tts-next/1-01-en-us.mp3', import.meta.url));
@@ -25,7 +26,8 @@ test('sends the v3 request and reassembles split JSONL and MP3 chunks', async (t
   const fetch = t.mock.method(globalThis, 'fetch', async () => jsonlResponse([
     ready, audio(mp3.subarray(0, 31)), { event: 'alignment', text: '示例' }, audio(mp3.subarray(31)), final,
   ]));
-  const speak = await createSynthesis({ voices: { 'en-gb': 'account/voice +1' } }, () => ({
+  const usage = createUsageTracker();
+  const speak = await createSynthesis({ voices: { 'en-gb': 'account/voice +1' }, usage }, () => ({
     DOUBAO_API_KEY: apiKey, DOUBAO_VOICE_EN_US: 'us-voice',
   }));
   assert.deepEqual(await speak('Apple.', { accent: 'en-gb', speed: 0.95 }), mp3);
@@ -40,7 +42,8 @@ test('sends the v3 request and reassembles split JSONL and MP3 chunks', async (t
     voice_settings: { speed: 0.95 }, enable_subtitle: false,
   });
 
-  assert.deepEqual(await speak('Apple.'), mp3);
+  assert.deepEqual(await speak('你好，Tom!'), mp3);
+  assert.match(usage.summary(), /请求 2 次（合成成功 2 次） · 预计计费字符 15$/);
   const [usUrl, usOptions] = fetch.mock.calls[1].arguments;
   assert.ok(usUrl.endsWith('/us-voice/streaming'));
   assert.equal(JSON.parse(usOptions.body).language_code, 'en');
@@ -50,7 +53,8 @@ test('reports HTTP and stream errors without exposing the API key', async (t) =>
   const errorEvent = { event: 'error', error: { code: 'BadKey', message: apiKey, request_id: 'provider-id' } };
   const responses = [Response.json(errorEvent, { status: 401 }), jsonlResponse([ready, errorEvent])];
   t.mock.method(globalThis, 'fetch', async () => responses.shift());
-  const speak = await createSynthesis({ voices: {} }, () => ({ DOUBAO_API_KEY: apiKey }));
+  const usage = createUsageTracker();
+  const speak = await createSynthesis({ voices: {}, usage }, () => ({ DOUBAO_API_KEY: apiKey }));
   for (const pattern of [/HTTP 401.*BadKey/, /BadKey.*provider-id/]) {
     await assert.rejects(speak('Apple.'), (error) => {
       assert.match(error.message, pattern);
@@ -58,6 +62,7 @@ test('reports HTTP and stream errors without exposing the API key', async (t) =>
       return true;
     });
   }
+  assert.match(usage.summary(), /请求 2 次（合成成功 0 次）$/);
 });
 
 test('rejects incomplete streams, invalid data and missing configuration', async (t) => {

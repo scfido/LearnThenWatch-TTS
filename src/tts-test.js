@@ -6,6 +6,7 @@ import { parseArgs } from 'node:util';
 import { isMain, runCommand } from './command.js';
 import { accents, comparisonModels, createSynthesis, qwenNext } from './models/index.js';
 import { testGroups } from './tts-test-cases.js';
+import { createUsageTracker } from './usage.js';
 
 const defaultOutput = fileURLToPath(new URL('../test-audio/', import.meta.url));
 const help = `用法  pnpm tts test [选项]
@@ -28,7 +29,7 @@ const help = `用法  pnpm tts test [选项]
 其他服务的适配器需导出 createTts({ model, voices })，返回 (text, { accent, category }) => Promise<Uint8Array>，
 其中 voices 以口音为键，category 为 words 或 sentences，Uint8Array 为 MP3 字节。`;
 
-async function generate(jobs, tts, output, force) {
+async function generate(jobs, tts, output, force, usage) {
   await mkdir(output, { recursive: true });
   let next = 0;
   let completed = 0;
@@ -52,7 +53,7 @@ async function generate(jobs, tts, output, force) {
         }
         completed++;
         const percent = Math.floor(completed * 100 / jobs.length);
-        console.log(`生成进度 ${percent}%（${completed}/${jobs.length}） ${job.id} ${job.accent}${cached ? '（已存在）' : ''} ${job.text}`);
+        console.log(`生成进度 ${percent}%（${completed}/${jobs.length}） ${job.id} ${job.accent}${cached ? '（已存在）' : ''} ${job.text}${usage.suffix()}`);
       } catch (error) {
         failure ??= new Error(`${job.id} ${job.accent} ${job.text}：${error.message}`);
       } finally {
@@ -61,7 +62,11 @@ async function generate(jobs, tts, output, force) {
     }
   }
   await Promise.all(Array.from({ length: Math.min(4, jobs.length) }, worker));
-  if (failure) throw failure;
+  if (failure) {
+    const summary = usage.summary();
+    if (summary) console.log(summary);
+    throw failure;
+  }
 }
 
 export async function run(args) {
@@ -102,10 +107,11 @@ export async function run(args) {
     for (const { id, accent, text } of jobs) console.log(`${id} ${accent} ${text}`);
     return;
   }
+  const usage = createUsageTracker();
   const synthesize = await createSynthesis({
-    model, accents: selectedAccents, voices: voiceOverrides, adapter: values.adapter,
+    model, accents: selectedAccents, voices: voiceOverrides, adapter: values.adapter, usage,
   });
-  await generate(jobs, synthesize, output, values.force);
+  await generate(jobs, synthesize, output, values.force, usage);
 }
 
 if (isMain(import.meta.url)) await runCommand('test', () => run(process.argv.slice(2)));

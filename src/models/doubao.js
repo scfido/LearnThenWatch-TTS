@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
+import { countBillableCharacters } from '../usage.js';
 import { hasMp3FrameHeader } from './audio.js';
 import { envFile, loadEnv } from './env.js';
 import { doubaoModel } from './index.js';
@@ -79,7 +80,7 @@ function configuredVoices(env) {
   };
 }
 
-export async function createSynthesis({ voices }, getEnv = loadEnv) {
+export async function createSynthesis({ voices, usage }, getEnv = loadEnv) {
   const env = await getEnv();
   const apiKey = env.DOUBAO_API_KEY?.trim();
   const voiceByAccent = { ...configuredVoices(env), ...voices };
@@ -96,6 +97,7 @@ export async function createSynthesis({ voices }, getEnv = loadEnv) {
     const endpoint = `${host}/api/v3/text-to-speech/${encodeURIComponent(voice)}/streaming`;
     const requestId = randomUUID();
     const signal = AbortSignal.timeout(120_000);
+    usage?.start('豆包');
     try {
       const response = await fetch(endpoint, {
         method: 'POST',
@@ -118,7 +120,9 @@ export async function createSynthesis({ voices }, getEnv = loadEnv) {
         error.retryAfter = response.headers.get('Retry-After');
         throw error;
       }
-      return await readMp3(response.body);
+      const audio = await readMp3(response.body);
+      usage?.complete({ 预计计费字符: countBillableCharacters(text) });
+      return audio;
     } catch (error) {
       const detail = signal.aborted ? '请求超时' : error instanceof SyntaxError ? '收到无效的 JSONL' : error.message;
       const failure = new Error(`豆包合成失败（request_id=${requestId}）：${detail}`.replaceAll(apiKey, '[已隐藏]'));
@@ -136,8 +140,8 @@ export async function prepareDoubaoCourse() {
     model: doubaoModel,
     voices,
     settings: { model: apiModel, voices, languageCodes, sampleRate, bitRate },
-    async createSynthesis() {
-      const synthesize = await createSynthesis({ voices }, () => env);
+    async createSynthesis(usage) {
+      const synthesize = await createSynthesis({ voices, usage }, () => env);
       let nextRequest = 0;
       return async (text, options) => {
         for (let attempt = 0; ; attempt++) {

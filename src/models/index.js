@@ -17,7 +17,7 @@ export const comparisonModels = [
   { id: doubaoModel, label: '豆包 TTS 3.0', optional: true, load: () => import('./doubao.js') },
 ];
 
-export async function createSynthesis({ model, accents = ['default'], voices = {}, adapter } = {}) {
+export async function createSynthesis({ model, accents = ['default'], voices = {}, adapter, usage } = {}) {
   if (adapter) {
     const { createTts } = await import(pathToFileURL(resolve(adapter)).href);
     if (typeof createTts !== 'function') throw new Error('适配器需导出 createTts({ model, voices })。');
@@ -30,7 +30,7 @@ export async function createSynthesis({ model, accents = ['default'], voices = {
   const load = builtin?.load ?? (qwenVariant ? loadQwen : undefined);
   if (!load) throw new Error(`未知模型 ${model}。试听时可通过 --adapter 指定服务适配器。`);
   const provider = await load();
-  return provider.createSynthesis({ model, accents, voices });
+  return provider.createSynthesis({ model, accents, voices, usage });
 }
 
 export async function prepareCourseSynthesis(model) {

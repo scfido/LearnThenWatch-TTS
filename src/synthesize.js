@@ -4,6 +4,7 @@ import { extname, resolve } from 'node:path';
 import { buffer } from 'node:stream/consumers';
 import { parseArgs } from 'node:util';
 import { accents, comparisonModels, createSynthesis } from './models/index.js';
+import { createUsageTracker } from './usage.js';
 
 const help = `学后看 · 单条语音合成
 
@@ -78,13 +79,20 @@ export async function run(args) {
   }
 
   const accent = values.accent ?? 'default';
+  const usage = createUsageTracker();
   const synthesize = await createSynthesis({
     model: values.model?.trim(),
     accents: [accent],
     voices: values.voice ? { [accent]: values.voice.trim() } : {},
+    usage,
   });
   const format = extname(output).toLowerCase() === '.wav' ? 'wav' : 'mp3';
-  const audio = await synthesize(text, { accent: values.accent, speed, format });
-  await writeFile(output, audio, { flag: 'wx' });
-  console.log(`已生成 ${output}`);
+  try {
+    const audio = await synthesize(text, { accent: values.accent, speed, format });
+    await writeFile(output, audio, { flag: 'wx' });
+    console.log(`已生成 ${output}`);
+  } finally {
+    const summary = usage.summary();
+    if (summary) console.log(summary);
+  }
 }
